@@ -15,7 +15,19 @@ import type {
 
 import '@/styles/reader.css';
 import '@/styles/story-reader.css';
+import '@/styles/reader-enhancements.css';
+import '@/styles/reader-speech.css';
 import ChapterOneCharacterIntro from '@/components/ChapterOneCharacterIntro';
+import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel';
+import ReaderReplayButton from '@/components/reader/ReaderReplayButton';
+import ReaderSpeechControl from '@/components/reader/ReaderSpeechControl';
+import DialogueLine from '@/components/reader/DialogueLine';
+import {
+  useReaderSettings,
+  READER_MEASURE_PX,
+} from '@/components/reader/ReaderSettingsContext';
+import { useChapterTypewriter } from '@/components/reader/useChapterTypewriter';
+import { useChapterSpeech } from '@/components/reader/useChapterSpeech';
 
 interface ReaderViewProps {
   story: Story;
@@ -163,6 +175,7 @@ type StoryParagraphType =
 interface StoryParagraph {
   type: StoryParagraphType;
   text: string;
+  character?: string;
 }
 
 const parseStoryContent = (
@@ -178,6 +191,30 @@ const parseStoryContent = (
     .filter(Boolean)
     .map((rawText): StoryParagraph => {
       const text = rawText.trim();
+
+      const taggedDialogue = text.match(
+        /^\[dialogue\s*[:：]\s*([^\]]+)\]\s*([\s\S]*)$/i
+      );
+
+      if (taggedDialogue) {
+        return {
+          type: 'dialogue',
+          character: taggedDialogue[1].trim(),
+          text: taggedDialogue[2].trim(),
+        };
+      }
+
+      const taggedThought = text.match(
+        /^\[thought\s*[:：]\s*([^\]]+)\]\s*([\s\S]*)$/i
+      );
+
+      if (taggedThought) {
+        return {
+          type: 'thought',
+          character: taggedThought[1].trim(),
+          text: taggedThought[2].trim(),
+        };
+      }
 
       if (/^\[dialogue\]\s*/i.test(text)) {
         return {
@@ -342,8 +379,10 @@ export const ReaderView: React.FC<
   const [isGeneratingNext, setIsGeneratingNext] =
     useState(false);
 
-  const [fontSize, setFontSize] =
-    useState<'sm' | 'md' | 'lg'>('md');
+  const {
+    settings: readerSettings,
+    replayToken,
+  } = useReaderSettings();
 
   const [selectedChapter, setSelectedChapter] =
     useState(story.currentChapter);
@@ -438,6 +477,121 @@ export const ReaderView: React.FC<
       currentChapter.content
     );
   }, [currentChapter]);
+
+  const speechCharacters = useMemo(
+    () =>
+      sessionCharacters
+        .filter((character) => character?.name)
+        .map((character) => ({
+          name: String(character.name),
+          gender: character.gender
+            ? String(character.gender)
+            : undefined,
+          role: character.role
+            ? String(character.role)
+            : undefined,
+        })),
+    [sessionCharacters]
+  );
+
+  /* =========================================================
+     READER PREFERENCES
+  ========================================================= */
+
+  const readerStyle = useMemo(
+    () =>
+      ({
+        '--reader-font-scale':
+          readerSettings.fontScale / 100,
+
+        '--reader-line-height':
+          readerSettings.lineHeight,
+
+        '--reader-letter-spacing': `${readerSettings.letterSpacing}px`,
+
+        '--reader-paragraph-spacing': `${readerSettings.paragraphSpacing}em`,
+
+        '--reader-measure':
+          READER_MEASURE_PX[
+            readerSettings.measure
+          ],
+
+        '--reader-text-align':
+          readerSettings.justify
+            ? 'justify'
+            : 'left',
+      }) as React.CSSProperties,
+    [readerSettings]
+  );
+
+  /* =========================================================
+     TYPEWRITER — เล่นครั้งแรกของแต่ละบท
+  ========================================================= */
+
+  const {
+    revealedChars,
+    isTyping,
+    skip,
+  } = useChapterTypewriter({
+    storyId: story.id,
+    chapterId: currentChapter?.id || '',
+    content: currentChapter?.content || '',
+    paragraphs: storyParagraphs,
+    enabled: readerSettings.typewriter,
+    speed:
+      readerSettings.typewriterSpeed,
+    replayToken,
+  });
+
+  /* =========================================================
+     TEXT-TO-SPEECH
+  ========================================================= */
+
+  const speech = useChapterSpeech({
+    paragraphs: storyParagraphs,
+    chapterKey: currentChapter?.id || '',
+    characters: speechCharacters,
+    onBeforePlay: skip,
+  });
+
+  const displayParagraphs = useMemo(() => {
+    const result: Array<
+      (typeof storyParagraphs)[number]
+    > = [];
+
+    let cursor = 0;
+
+    for (const paragraph of storyParagraphs) {
+      const text = paragraph.text ?? '';
+      const start = cursor;
+
+      cursor += text.length;
+
+      result.push({
+        ...paragraph,
+        text:
+          revealedChars <= start
+            ? ''
+            : text.slice(
+                0,
+                revealedChars - start
+              ),
+      });
+    }
+
+    return result;
+  }, [storyParagraphs, revealedChars]);
+
+  const typingParagraphIndex =
+    isTyping
+      ? displayParagraphs.reduce(
+          (lastIndex, paragraph, index) =>
+            paragraph.text.length > 0
+              ? index
+              : lastIndex,
+          -1
+        )
+      : -1;
 
   /* =========================================================
      SORT CHARACTERS
@@ -1000,7 +1154,8 @@ export const ReaderView: React.FC<
 
   return (
     <div
-      className={`story-reader-page font-size-${fontSize}`}
+      className={`story-reader-page reader-font-${readerSettings.fontFamily}`}
+      style={readerStyle}
     >
       <main className="story-reader-layout">
 
@@ -1037,6 +1192,7 @@ export const ReaderView: React.FC<
                     handleOpenBranchReader
                   }
                   className="story-reader-branch-button"
+                  aria-label="จัดการเส้นเรื่อง"
                 >
                   <BranchIcon />
 
@@ -1045,54 +1201,13 @@ export const ReaderView: React.FC<
                   </span>
                 </button>
 
-                <div className="story-reader-font-controls">
+                <ReaderSpeechControl
+                  speech={speech}
+                />
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFontSize('sm')
-                    }
-                    className={
-                      fontSize === 'sm'
-                        ? 'active'
-                        : ''
-                    }
-                    aria-label="ตัวอักษรเล็ก"
-                  >
-                    A-
-                  </button>
+                <ReaderReplayButton />
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFontSize('md')
-                    }
-                    className={
-                      fontSize === 'md'
-                        ? 'active'
-                        : ''
-                    }
-                    aria-label="ตัวอักษรปกติ"
-                  >
-                    A
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setFontSize('lg')
-                    }
-                    className={
-                      fontSize === 'lg'
-                        ? 'active'
-                        : ''
-                    }
-                    aria-label="ตัวอักษรใหญ่"
-                  >
-                    A+
-                  </button>
-
-                </div>
+                <ReaderSettingsPanel />
 
               </div>
             </div>
@@ -1189,28 +1304,83 @@ export const ReaderView: React.FC<
               />
             )}
 
-            <div className="story-reader-text font-serif">
+            {isTyping && (
+              <div
+                className="reader-typing-bar"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="reader-typing-bar-dots">
+                  <span />
+                  <span />
+                  <span />
+                </span>
 
-              {storyParagraphs.map(
+                <span className="reader-typing-bar-text">
+                  กำลังพิมพ์เนื้อเรื่อง...
+                </span>
+
+                <button
+                  type="button"
+                  className="reader-typing-skip"
+                  onClick={skip}
+                >
+                  ข้ามอนิเมชัน
+                </button>
+              </div>
+            )}
+
+            <div className="story-reader-text">
+
+              {displayParagraphs.map(
                 (
                   paragraph,
                   index
-                ) => (
-                  <div
-                    key={`${currentChapter.id}-${index}`}
-                    className={`story-reader-content-block story-reader-content-${paragraph.type}`}
-                  >
+                ) => {
+                  if (!paragraph.text) {
+                    return null;
+                  }
 
-                    <div className="story-reader-content-body">
+                  const isSpeakingBlock =
+                    speech.status !== 'idle' &&
+                    speech.activeParagraph === index;
 
-                      <p>
-                        {paragraph.text}
-                      </p>
+                  return (
+                    <div
+                      key={`${currentChapter.id}-${index}`}
+                      className={`story-reader-content-block story-reader-content-${paragraph.type} ${
+                        isSpeakingBlock
+                          ? 'is-speaking'
+                          : ''
+                      }`}
+                      data-speech-paragraph={index}
+                    >
+
+                      <div className="story-reader-content-body">
+
+                        <p>
+                          <DialogueLine
+                            paragraph={paragraph}
+                            isTyping={
+                              typingParagraphIndex ===
+                              index
+                            }
+                          />
+
+                          {typingParagraphIndex ===
+                            index && (
+                            <span
+                              className="reader-typewriter-caret"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </p>
+
+                      </div>
 
                     </div>
-
-                  </div>
-                )
+                  );
+                }
               )}
 
             </div>

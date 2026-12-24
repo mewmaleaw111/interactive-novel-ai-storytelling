@@ -1,0 +1,257 @@
+/* =========================================================
+   GonnaTales — STORY SPARK CURSOR
+   A soft ink dot, a trailing ring and tiny sparkles.
+   Only enabled on devices with a fine pointer.
+========================================================= */
+
+.story-cursor {
+    position: fixed;
+    inset: 0;
+
+    z-index: 9999;
+
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.story-cursor.is-enabled {
+    visibility: visible;
+}
+
+.story-cursor-trail {
+    position: fixed;
+    inset: 0;
+
+    pointer-events: none;
+}
+
+/* =========================================================
+   INK DOT
+========================================================= */
+
+.story-cursor-dot {
+    position: fixed;
+    top: 0;
+    left: 0;
+
+    width: 6px;
+    height: 6px;
+
+    border-radius: 50%;
+
+    background: var(--accent-color);
+
+    box-shadow:
+        0 0 10px color-mix(in srgb,
+            var(--accent-color) 55%,
+            transparent),
+        0 0 22px color-mix(in srgb,
+            var(--accent-color) 22%,
+            transparent);
+
+    opacity: 0;
+
+    pointer-events: none;
+
+    will-change: transform;
+
+    transition:
+        opacity 0.2s ease,
+        width 0.18s ease,
+        height 0.18s ease,
+        border-radius 0.18s ease,
+        background 0.2s ease;
+}
+
+.story-cursor.is-visible .story-cursor-dot {
+    opacity: 1;
+}
+
+.story-cursor-dot.is-text {
+    width: 2px;
+    height: 18px;
+
+    border-radius: 2px;
+
+    background: var(--accent-color);
+}
+
+/* =========================================================
+   TRAILING RING
+========================================================= */
+
+.story-cursor-ring {
+    position: fixed;
+    top: 0;
+    left: 0;
+
+    width: 30px;
+    height: 30px;
+
+    border: 1.5px solid color-mix(in srgb,
+            var(--accent-color) 55%,
+            transparent);
+    border-radius: 50%;
+
+    background: color-mix(in srgb,
+            var(--accent-color) 4%,
+            transparent);
+
+    box-shadow:
+        0 0 18px color-mix(in srgb,
+            var(--accent-color) 12%,
+            transparent);
+
+    opacity: 0;
+
+    pointer-events: none;
+
+    will-change: transform;
+
+    transition:
+        opacity 0.25s ease,
+        width 0.18s ease,
+        height 0.18s ease,
+        border-color 0.18s ease,
+        background 0.18s ease,
+        scale 0.16s ease;
+}
+
+.story-cursor.is-visible .story-cursor-ring {
+    opacity: 1;
+}
+
+.story-cursor-ring.is-hovering {
+    width: 46px;
+    height: 46px;
+
+    border-color: var(--accent-color);
+
+    background: color-mix(in srgb,
+            var(--accent-color) 9%,
+            transparent);
+}
+
+.story-cursor-ring.is-pressed {
+    scale: 0.78;
+}
+
+/* =========================================================
+   SPARKS
+========================================================= */
+
+.story-cursor-spark {
+    position: fixed;
+
+    width: var(--spark-size, 5px);
+    height: var(--spark-size, 5px);
+
+    pointer-events: none;
+
+    will-change: transform, opacity;
+
+    animation:
+        storyCursorSpark var(--spark-duration, 800ms) cubic-bezier(0.16, 0.84, 0.44, 1) forwards;
+}
+
+.story-cursor-spark::before {
+    content: "";
+
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    background: var(--spark-color, var(--accent-color));
+
+    clip-path: polygon(50% 0%,
+            61% 39%,
+            100% 50%,
+            61% 61%,
+            50% 100%,
+            39% 61%,
+            0% 50%,
+            39% 39%);
+
+    opacity: 0.9;
+}
+
+@keyframes storyCursorSpark {
+    0% {
+        opacity: 0;
+
+        transform:
+            translate(-50%, -50%) scale(0.35) rotate(0deg);
+    }
+
+    20% {
+        opacity: 0.95;
+
+        transform:
+            translate(-50%, -50%) scale(1) rotate(var(--spark-rotate, 0deg));
+    }
+
+    100% {
+        opacity: 0;
+
+        transform:
+            translate(calc(-50% + var(--spark-drift-x, 0px)),
+                calc(-50% + var(--spark-drift-y, 16px))) scale(0.15) rotate(calc(var(--spark-rotate, 0deg) + 90deg));
+    }
+}
+
+/* =========================================================
+   HIDE THE NATIVE POINTER
+========================================================= */
+
+html.story-cursor-active,
+html.story-cursor-active body,
+html.story-cursor-active body * {
+    cursor: none !important;
+}
+
+/* Keep a usable text caret in form fields. */
+
+html.story-cursor-active input,
+html.story-cursor-active textarea,
+html.story-cursor-active [contenteditable="true"] {
+    cursor: text !important;
+}
+
+html.story-cursor-active select {
+    cursor: default !important;
+}
+
+/* =========================================================
+   ACCESSIBILITY
+========================================================= */
+
+@media (prefers-reduced-motion: reduce) {
+    .story-cursor {
+        display: none;
+    }
+}
+
+/* Touch/coarse pointers keep the native UI untouched. */
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+    .story-cursor {
+        display: none !important;
+    }
+
+    html.story-cursor-active,
+    html.story-cursor-active body,
+    html.story-cursor-active body * {
+        cursor: auto !important;
+    }
+
+    html.story-cursor-active input,
+    html.story-cursor-active textarea,
+    html.story-cursor-active [contenteditable="true"] {
+        cursor: text !important;
+    }
+
+    html.story-cursor-active select {
+        cursor: default !important;
+    }
+}

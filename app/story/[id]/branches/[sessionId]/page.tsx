@@ -14,7 +14,19 @@ import {
 
 import '@/styles/reader.css';
 import '@/styles/story-reader.css';
+import '@/styles/reader-enhancements.css';
+import '@/styles/reader-speech.css';
 import ChapterOneCharacterIntro from '@/components/ChapterOneCharacterIntro';
+import ReaderSettingsPanel from '@/components/reader/ReaderSettingsPanel';
+import ReaderReplayButton from '@/components/reader/ReaderReplayButton';
+import ReaderSpeechControl from '@/components/reader/ReaderSpeechControl';
+import DialogueLine from '@/components/reader/DialogueLine';
+import {
+  useReaderSettings,
+  READER_MEASURE_PX,
+} from '@/components/reader/ReaderSettingsContext';
+import { useChapterTypewriter } from '@/components/reader/useChapterTypewriter';
+import { useChapterSpeech } from '@/components/reader/useChapterSpeech';
 import { calculateStoryProgress } from '@/lib/storyProgress';
 
 /* =========================================================
@@ -183,6 +195,7 @@ type StoryParagraphType =
 interface StoryParagraph {
   type: StoryParagraphType;
   text: string;
+  character?: string;
 }
 
 const parseStoryContent = (
@@ -198,6 +211,30 @@ const parseStoryContent = (
     .filter(Boolean)
     .map((rawText): StoryParagraph => {
       const text = rawText.trim();
+
+      const taggedDialogue = text.match(
+        /^\[dialogue\s*[:：]\s*([^\]]+)\]\s*([\s\S]*)$/i
+      );
+
+      if (taggedDialogue) {
+        return {
+          type: 'dialogue',
+          character: taggedDialogue[1].trim(),
+          text: taggedDialogue[2].trim(),
+        };
+      }
+
+      const taggedThought = text.match(
+        /^\[thought\s*[:：]\s*([^\]]+)\]\s*([\s\S]*)$/i
+      );
+
+      if (taggedThought) {
+        return {
+          type: 'thought',
+          character: taggedThought[1].trim(),
+          text: taggedThought[2].trim(),
+        };
+      }
 
       if (/^\[dialogue\]\s*/i.test(text)) {
         return {
@@ -356,8 +393,10 @@ export default function BranchReaderPage() {
       importantSituation: '',
     });
 
-  const [fontSize, setFontSize] =
-    useState<'sm' | 'md' | 'lg'>('md');
+  const {
+    settings: readerSettings,
+    replayToken,
+  } = useReaderSettings();
 
   const [selectedChapter, setSelectedChapter] =
     useState(1);
@@ -603,6 +642,111 @@ export default function BranchReaderPage() {
     );
   }, [currentChapter]);
 
+  const speechCharacters = useMemo(
+    () =>
+      characters.map((character) => ({
+        name: character.name,
+        gender: character.gender,
+        role: character.role,
+      })),
+    [characters]
+  );
+
+  /* =========================================================
+     READER PREFERENCES
+  ========================================================= */
+
+  const readerStyle = useMemo(
+    () =>
+      ({
+        '--reader-font-scale':
+          readerSettings.fontScale / 100,
+
+        '--reader-line-height':
+          readerSettings.lineHeight,
+
+        '--reader-letter-spacing': `${readerSettings.letterSpacing}px`,
+
+        '--reader-paragraph-spacing': `${readerSettings.paragraphSpacing}em`,
+
+        '--reader-measure':
+          READER_MEASURE_PX[
+            readerSettings.measure
+          ],
+
+        '--reader-text-align':
+          readerSettings.justify
+            ? 'justify'
+            : 'left',
+      }) as React.CSSProperties,
+    [readerSettings]
+  );
+
+  const {
+    revealedChars,
+    isTyping,
+    skip,
+  } = useChapterTypewriter({
+    storyId,
+    chapterId: currentChapter?.id || '',
+    content: currentChapter?.content || '',
+    paragraphs: storyParagraphs,
+    enabled: readerSettings.typewriter,
+    speed:
+      readerSettings.typewriterSpeed,
+    replayToken,
+  });
+
+  /* =========================================================
+     TEXT-TO-SPEECH
+  ========================================================= */
+
+  const speech = useChapterSpeech({
+    paragraphs: storyParagraphs,
+    chapterKey: currentChapter?.id || '',
+    characters: speechCharacters,
+    onBeforePlay: skip,
+  });
+
+  const displayParagraphs = useMemo(() => {
+    const result: Array<
+      (typeof storyParagraphs)[number]
+    > = [];
+
+    let cursor = 0;
+
+    for (const paragraph of storyParagraphs) {
+      const text = paragraph.text ?? '';
+      const start = cursor;
+
+      cursor += text.length;
+
+      result.push({
+        ...paragraph,
+        text:
+          revealedChars <= start
+            ? ''
+            : text.slice(
+                0,
+                revealedChars - start
+              ),
+      });
+    }
+
+    return result;
+  }, [storyParagraphs, revealedChars]);
+
+  const typingParagraphIndex =
+    isTyping
+      ? displayParagraphs.reduce(
+          (lastIndex, paragraph, index) =>
+            paragraph.text.length > 0
+              ? index
+              : lastIndex,
+          -1
+        )
+      : -1;
+
   /* =========================================================
      GENRE CLASS
   ========================================================= */
@@ -723,7 +867,7 @@ export default function BranchReaderPage() {
      READER CONTROLS
   ========================================================= */
 
-  const ReaderControls = () => (
+  const renderReaderControls = () => (
     <div className="story-reader-inner-header">
       <button
         type="button"
@@ -736,52 +880,13 @@ export default function BranchReaderPage() {
       <div className="story-reader-top-actions">
         <VisibilityButton />
 
-        <div className="story-reader-font-controls">
-          <button
-            type="button"
-            onClick={() =>
-              setFontSize('sm')
-            }
-            className={
-              fontSize === 'sm'
-                ? 'active'
-                : ''
-            }
-            aria-label="ตัวอักษรเล็ก"
-          >
-            A-
-          </button>
+        <ReaderSpeechControl
+          speech={speech}
+        />
 
-          <button
-            type="button"
-            onClick={() =>
-              setFontSize('md')
-            }
-            className={
-              fontSize === 'md'
-                ? 'active'
-                : ''
-            }
-            aria-label="ตัวอักษรปกติ"
-          >
-            A
-          </button>
+        <ReaderReplayButton />
 
-          <button
-            type="button"
-            onClick={() =>
-              setFontSize('lg')
-            }
-            className={
-              fontSize === 'lg'
-                ? 'active'
-                : ''
-            }
-            aria-label="ตัวอักษรใหญ่"
-          >
-            A+
-          </button>
-        </div>
+        <ReaderSettingsPanel />
       </div>
     </div>
   );
@@ -1011,7 +1116,7 @@ export default function BranchReaderPage() {
         <main className="story-reader-layout">
           <section className="story-reader-main">
             <article className="story-reader-article">
-              <ReaderControls />
+              {renderReaderControls()}
 
               <div className="story-reader-empty">
                 <div>
@@ -1055,12 +1160,13 @@ export default function BranchReaderPage() {
   if (!currentChapter) {
     return (
       <div
-        className={`story-reader-page branches-reader-page font-size-${fontSize}`}
+        className={`story-reader-page branches-reader-page reader-font-${readerSettings.fontFamily}`}
+        style={readerStyle}
       >
         <main className="story-reader-layout">
           <section className="story-reader-main">
             <article className="story-reader-article">
-              <ReaderControls />
+              {renderReaderControls()}
 
               <div className="story-reader-chapter-header">
                 <div className="story-reader-chapter-top">
@@ -1348,7 +1454,8 @@ export default function BranchReaderPage() {
 
   return (
     <div
-      className={`story-reader-page branches-reader-page font-size-${fontSize}`}
+      className={`story-reader-page branches-reader-page reader-font-${readerSettings.fontFamily}`}
+      style={readerStyle}
     >
       <main className="story-reader-layout">
         <section className="story-reader-main">
@@ -1356,7 +1463,7 @@ export default function BranchReaderPage() {
             className={`story-reader-article ${genreClass}`}
             key={currentChapter.id}
           >
-            <ReaderControls />
+            {renderReaderControls()}
 
             <div className="story-reader-chapter-header">
               <div className="story-reader-chapter-top">
@@ -1416,23 +1523,78 @@ export default function BranchReaderPage() {
               />
             )}
 
-            <div className="story-reader-text font-serif">
-              {storyParagraphs.map(
+            {isTyping && (
+              <div
+                className="reader-typing-bar"
+                role="status"
+                aria-live="polite"
+              >
+                <span className="reader-typing-bar-dots">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+
+                <span className="reader-typing-bar-text">
+                  กำลังพิมพ์เนื้อเรื่อง...
+                </span>
+
+                <button
+                  type="button"
+                  className="reader-typing-skip"
+                  onClick={skip}
+                >
+                  ข้ามอนิเมชัน
+                </button>
+              </div>
+            )}
+
+            <div className="story-reader-text">
+              {displayParagraphs.map(
                 (
                   paragraph,
                   index
-                ) => (
-                  <div
-                    key={`${currentChapter.id}-${index}`}
-                    className={`story-reader-content-block story-reader-content-${paragraph.type}`}
-                  >
-                    <div className="story-reader-content-body">
-                      <p>
-                        {paragraph.text}
-                      </p>
+                ) => {
+                  if (!paragraph.text) {
+                    return null;
+                  }
+
+                  const isSpeakingBlock =
+                    speech.status !== 'idle' &&
+                    speech.activeParagraph === index;
+
+                  return (
+                    <div
+                      key={`${currentChapter.id}-${index}`}
+                      className={`story-reader-content-block story-reader-content-${paragraph.type} ${
+                        isSpeakingBlock
+                          ? 'is-speaking'
+                          : ''
+                      }`}
+                      data-speech-paragraph={index}
+                    >
+                      <div className="story-reader-content-body">
+                        <p>
+                          <DialogueLine
+                            paragraph={paragraph}
+                            isTyping={
+                              typingParagraphIndex ===
+                              index
+                            }
+                          />
+
+                          {typingParagraphIndex ===
+                            index && (
+                            <span
+                              className="reader-typewriter-caret"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                )
+                  );
+                }
               )}
             </div>
           </article>
